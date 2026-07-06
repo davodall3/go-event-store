@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -55,21 +56,81 @@ func (es *EventStore) Count() int {
 	return len(es.Events)
 }
 
+func (es *EventStore) GetByType(eventType string) []Event {
+	return es.Filter(func(e Event) bool {
+		return e.Type == eventType
+	})
+}
+
+func (es *EventStore) FindAfter(timestamp time.Time) []Event {
+	return es.Filter(func(e Event) bool {
+		return e.Timestamp.After(timestamp)
+	})
+}
+
+func (es *EventStore) GetRange(startID, endID int) []Event {
+	return es.Filter(func(e Event) bool {
+		return e.ID >= startID && e.ID <= endID
+	})
+}
+
+func (es *EventStore) Filter(predicate func(Event) bool) []Event {
+	result := make([]Event, 0)
+	for _, event := range es.Events {
+		if predicate(event) {
+			result = append(result, event)
+		}
+	}
+	return result
+}
+
 func main() {
 	store := NewEventStore()
 
 	id1 := store.Add("user.login", "user: alice")
-	id2 := store.Add("user.logout", "user: alice")
+	store.Add("user.logout", "user: alice")
+	store.Add("user.login", "user: bob")
+	checkpoint := time.Now()
+	time.Sleep(10 * time.Millisecond)
+	store.Add("payment.made", "amount: 100")
+	store.Add("user.login", "user: carol")
 
 	if event, ok := store.GetByID(id1); ok {
 		fmt.Printf("Event %d: %s - %s at %v\n",
 			event.ID, event.Type, event.Data, event.Timestamp)
 	}
+	fmt.Printf("Total events: %d\n", store.Count())
 
-	if event, ok := store.GetByID(id2); ok {
-		fmt.Printf("Event %d: %s - %s at %v\n",
-			event.ID, event.Type, event.Data, event.Timestamp)
+	logins := store.GetByType("user.login")
+	fmt.Printf("Found logins: %d\n", len(logins))
+	for _, e := range logins {
+		fmt.Printf("  ID=%d %s\n", e.ID, e.Data)
 	}
 
-	fmt.Printf("Total events: %d\n", store.Count())
+	rangeEvents := store.GetRange(2, 4)
+	fmt.Printf("Event with range ID 2..4: %d\n", len(rangeEvents))
+	for _, e := range rangeEvents {
+		fmt.Printf("  ID=%d %s\n", e.ID, e.Type)
+	}
+
+	recent := store.FindAfter(checkpoint)
+	fmt.Printf("After checkpoint: %d events\n", len(recent))
+	for _, e := range recent {
+		fmt.Printf("  %s: %s\n", e.Type, e.Data)
+	}
+
+	onlyLogins := store.Filter(func(e Event) bool {
+		return e.Type == "user.login"
+	})
+	fmt.Printf("Found only logins: %d\n", len(onlyLogins))
+
+	evenIDs := store.Filter(func(e Event) bool {
+		return e.ID%2 == 0
+	})
+	fmt.Printf("Found even IDs: %d\n", len(evenIDs))
+
+	aboutAlice := store.Filter(func(e Event) bool {
+		return strings.Contains(e.Data, "alice")
+	})
+	fmt.Printf("About alice: %d\n", len(aboutAlice))
 }
