@@ -69,13 +69,16 @@ func (es *EventStore) FindAfter(timestamp time.Time) []Event {
 }
 
 func (es *EventStore) GetRange(startID, endID int) []Event {
+	if startID > endID {
+		return make([]Event, 0)
+	}
 	return es.Filter(func(e Event) bool {
 		return e.ID >= startID && e.ID <= endID
 	})
 }
 
 func (es *EventStore) Filter(predicate func(Event) bool) []Event {
-	result := make([]Event, 0)
+	result := make([]Event, 0, len(es.Events))
 	for _, event := range es.Events {
 		if predicate(event) {
 			result = append(result, event)
