@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -14,6 +15,7 @@ type Event struct {
 }
 
 type EventStore struct {
+	mu     sync.RWMutex
 	Events []Event
 	nextID int
 }
@@ -26,6 +28,8 @@ func NewEventStore() *EventStore {
 }
 
 func (es *EventStore) Add(eventType string, data string) int {
+	es.mu.Lock()
+	defer es.mu.Unlock()
 	event := Event{
 		ID:        es.nextID,
 		Type:      eventType,
@@ -38,12 +42,16 @@ func (es *EventStore) Add(eventType string, data string) int {
 }
 
 func (es *EventStore) GetAll() []Event {
+	es.mu.RLock()
+	defer es.mu.RUnlock()
 	result := make([]Event, len(es.Events))
 	copy(result, es.Events)
 	return result
 }
 
 func (es *EventStore) GetByID(id int) (Event, bool) {
+	es.mu.RLock()
+	defer es.mu.RUnlock()
 	for _, event := range es.Events {
 		if event.ID == id {
 			return event, true
@@ -53,6 +61,8 @@ func (es *EventStore) GetByID(id int) (Event, bool) {
 }
 
 func (es *EventStore) Count() int {
+	es.mu.RLock()
+	defer es.mu.RUnlock()
 	return len(es.Events)
 }
 
@@ -78,6 +88,8 @@ func (es *EventStore) GetRange(startID, endID int) []Event {
 }
 
 func (es *EventStore) Filter(predicate func(Event) bool) []Event {
+	es.mu.RLock()
+	defer es.mu.RUnlock()
 	result := make([]Event, 0, len(es.Events))
 	for _, event := range es.Events {
 		if predicate(event) {
@@ -136,4 +148,17 @@ func main() {
 		return strings.Contains(e.Data, "alice")
 	})
 	fmt.Printf("About alice: %d\n", len(aboutAlice))
+
+	var wg sync.WaitGroup
+	for i := 0; i < 100; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			store.Add("concurrent", "data") // 100 горутин пишут разом
+			store.Count()                   // и читают
+			store.GetByType("concurrent")
+		}()
+	}
+	wg.Wait()
+	fmt.Println("After concurrent:", store.Count())
 }
